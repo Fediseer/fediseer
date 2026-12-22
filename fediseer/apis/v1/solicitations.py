@@ -62,7 +62,6 @@ class Solicitations(Resource):
         if database.has_too_many_actions_per_min(instance.domain):
             raise e.TooManyRequests(f"Your instance is doing more than {consts.MAX_CONFIG_ACTIONS_PER_MIN} actions per minute. Please slow down.")
         guarantor_instance = None
-        existing_solicitation = None
         if self.args.guarantor:
             guarantor_instance = database.find_instance_by_domain(self.args.guarantor)
             if not guarantor_instance:
@@ -76,15 +75,15 @@ class Solicitations(Resource):
                 raise e.Forbidden(f"You have already solicited an open-ended guarantee. Please try to solicit from a specific instance next.")
         if database.has_recent_solicitations(instance.id):
             raise e.Forbidden(f"You can only solicit one guarantee per day.")
+        # One open solicitation per instance: a new request replaces any earlier
+        # open-ended or different-guarantor request.
+        database.delete_all_solicitation_by_source(instance.id)
         new_solicitation = Solicitation(
             comment=self.args.comment,
             source_id=instance.id,
             target_id=guarantor_instance.id if guarantor_instance else None,
         )
         db.session.add(new_solicitation)
-        # Delete any existing solicitation to avoid clutter
-        if existing_solicitation:
-            db.session.delete(existing_solicitation)
         new_report = Report(
             source_domain=instance.domain,
             target_domain=guarantor_instance.domain if guarantor_instance else instance.domain,
